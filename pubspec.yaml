@@ -1,0 +1,45 @@
+name: pocket_khata
+description: "Pocket Khata — 100% offline-first daily expense tracker styled like an authentic Indian ruled pocket ledger."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  sqflite: ^2.4.1
+  path: ^1.9.0
+  fl_chart: ^0.70.2
+  intl: ^0.20.2
+  share_plus: ^10.1.4
+  path_provider: ^2.1.5
+  google_fonts: ^6.2.1
+  shared_preferences: ^2.3.5
+  crypto: ^3.0.6
+  flutter_secure_storage: ^9.2.4
+  local_auth: ^2.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.3
+  sqflite_common_ffi: ^2.3.4+4
+
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: false
+  image_path: "assets/icon/app_icon.png"
+  adaptive_icon_background: "#621418"
+  adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
+  min_sdk_android: 23
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/
+    - assets/google_fonts/
