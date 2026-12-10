@@ -73,9 +73,21 @@ class TreasureBannerCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = LedgerScope.of(context);
     final palette = LedgerTheme.paletteOf(context);
-    final treasure = controller.treasureBalanceBeforeToday;
+    final pastTotal = controller.treasureBalanceBeforeToday;
+    final todayNet = controller.dayTotals.netBalance;
+    final liveTreasure = controller.projectedTreasureAfterToday;
     final treasureColor =
-        treasure >= 0 ? palette.brassGold : palette.expenseInk;
+        liveTreasure >= 0 ? palette.brassGold : palette.expenseInk;
+    final String subtitleText;
+    if (todayNet > 0.001) {
+      subtitleText =
+          'PAST ${formatRupees(pastTotal)} + TODAY +${formatRupees(todayNet)}';
+    } else if (todayNet < -0.001) {
+      subtitleText =
+          'PAST ${formatRupees(pastTotal)} • TODAY -${formatRupees(todayNet.abs())}';
+    } else {
+      subtitleText = 'PAST ${formatRupees(pastTotal)} • TODAY ₹0';
+    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
@@ -141,19 +153,19 @@ class TreasureBannerCard extends StatelessWidget {
                           ],
                         ),
                         Text(
-                          'LEFTOVER FROM PAST DAYS',
+                          subtitleText,
                           style: LedgerTheme.typewriter(
                             color: palette.mutedInk,
                             fontSize: 9.5,
                             fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
+                            letterSpacing: 0.6,
                           ),
                         ),
                       ],
                     ),
                   ),
                   Text(
-                    formatRupees(treasure),
+                    formatRupees(liveTreasure),
                     key: const Key('treasure_total_text'),
                     style: LedgerTheme.inkBody(
                       color: treasureColor,

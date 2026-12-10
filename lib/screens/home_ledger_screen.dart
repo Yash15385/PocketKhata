@@ -110,6 +110,33 @@ class _HomeLedgerScreenState extends State<HomeLedgerScreen> {
     );
   }
 
+  Future<void> _confirmDeleteEntry(
+    BuildContext context,
+    TransactionEntry entry,
+  ) async {
+    final label = entry.note.isEmpty ? entry.type.displayLabel : entry.note;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Entry?'),
+        content: Text('Delete "$label" (${formatRupees(entry.amount)})?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      await _deleteWithUndo(context, entry);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = LedgerScope.of(context);
@@ -316,6 +343,7 @@ class _HomeLedgerScreenState extends State<HomeLedgerScreen> {
                                 existingEntry: entry,
                                 initialDate: date,
                               ),
+                              onLongPress: () => _confirmDeleteEntry(context, entry),
                               onDismissed: () => _deleteWithUndo(context, entry),
                             );
                           },

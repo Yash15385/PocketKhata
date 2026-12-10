@@ -11,6 +11,7 @@ class LedgerLineTile extends StatelessWidget {
     required this.entry,
     required this.onTap,
     required this.onDismissed,
+    this.onLongPress,
     this.lineHeight = 56.0,
     this.showDateSubtitle = false,
     this.fundingAllocation,
@@ -19,6 +20,7 @@ class LedgerLineTile extends StatelessWidget {
   final TransactionEntry entry;
   final VoidCallback onTap;
   final VoidCallback onDismissed;
+  final VoidCallback? onLongPress;
   final double lineHeight;
   final bool showDateSubtitle;
   final ExpenseAllocation? fundingAllocation;
@@ -57,6 +59,7 @@ class LedgerLineTile extends StatelessWidget {
       ),
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: SizedBox(
           height: lineHeight,
           child: Padding(

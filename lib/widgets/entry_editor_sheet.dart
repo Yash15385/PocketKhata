@@ -114,6 +114,29 @@ class _EntryEditorSheetState extends State<EntryEditorSheet> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  Future<void> _delete() async {
+    final existing = widget.existingEntry;
+    if (existing == null) return;
+    final controller = LedgerScope.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await controller.deleteEntry(existing);
+    if (mounted) {
+      Navigator.of(context).pop();
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Deleted ${existing.note.isEmpty ? existing.type.displayLabel : existing.note} (${formatRupees(existing.amount)})',
+          ),
+          action: SnackBarAction(
+            label: 'UNDO',
+            onPressed: () => controller.restoreDeletedEntry(existing),
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = LedgerTheme.paletteOf(context);
@@ -387,29 +410,84 @@ class _EntryEditorSheetState extends State<EntryEditorSheet> {
                 ),
                 const SizedBox(height: 16),
 
-                // Save Button
-                ElevatedButton.icon(
-                  onPressed: _save,
-                  icon: const Icon(Icons.check_rounded),
-                  label: Text(
-                    widget.existingEntry == null
-                        ? 'Ink This Entry'
-                        : 'Update Entry',
-                    style: LedgerTheme.handwritten(
-                      color: const Color(0xFFFAF6EE),
-                      fontSize: 19,
-                      fontWeight: FontWeight.w600,
+                // Save / Delete Actions
+                if (widget.existingEntry == null)
+                  ElevatedButton.icon(
+                    onPressed: _save,
+                    icon: const Icon(Icons.check_rounded),
+                    label: Text(
+                      'Ink This Entry',
+                      style: LedgerTheme.handwritten(
+                        color: const Color(0xFFFAF6EE),
+                        fontSize: 19,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: activeInk,
-                    foregroundColor: const Color(0xFFFAF6EE),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: activeInk,
+                      foregroundColor: const Color(0xFFFAF6EE),
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
+                  )
+                else
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        key: const Key('delete_entry_btn'),
+                        onPressed: _delete,
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          color: palette.expenseInk,
+                        ),
+                        label: Text(
+                          'Delete',
+                          style: LedgerTheme.handwritten(
+                            color: palette.expenseInk,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(
+                            color: palette.expenseInk.withValues(alpha: 0.7),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 13,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: _save,
+                          icon: const Icon(Icons.check_rounded),
+                          label: Text(
+                            'Update Entry',
+                            style: LedgerTheme.handwritten(
+                              color: const Color(0xFFFAF6EE),
+                              fontSize: 19,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: activeInk,
+                            foregroundColor: const Color(0xFFFAF6EE),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
               ],
             ),
           ),

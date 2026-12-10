@@ -177,6 +177,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('blank_ledger_tap_area')), findsOneWidget);
 
+    // Tap entry -> use explicit Delete button in Edit sheet, then tap UNDO, then swipe-to-delete
+    await tester.tap(find.text('Chai & snacks'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('delete_entry_btn')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('delete_entry_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Chai & snacks'), findsNothing);
+
+    await tester.tap(find.text('UNDO'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chai & snacks'), findsOneWidget);
+
     // Swipe-to-delete the entry on Dec 6
     await tester.drag(find.text('Chai & snacks'), const Offset(-400, 0));
     await tester.pumpAndSettle();
@@ -318,7 +330,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
 
-    // Got ₹50 today, spend ₹30 -> Today; spend ₹20 -> Today; spend ₹15 -> Treasure
+    // Got ₹50 today, spend ₹30 -> ₹20 left today adds into Treasure (₹90 + ₹20 = ₹110)
     await tester.runAsync(() async {
       await controller.addEntry(
         amount: 50,
@@ -335,6 +347,13 @@ void main() {
         paymentTag: PaymentTag.cash,
         date: DateTime(2026, 12, 6),
       );
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('₹110'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+
+    // Spend ₹20 (today becomes ₹0 -> Treasure ₹90), then spend ₹15 -> Treasure (₹75)
+    await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 2));
       await controller.addEntry(
         amount: 20,
@@ -354,6 +373,7 @@ void main() {
     });
     await tester.pumpAndSettle();
 
+    expect(find.text('₹75'), findsOneWidget);
     expect(find.text('Today'), findsNWidgets(2));
     expect(find.text('Treasure'), findsWidgets);
   });
