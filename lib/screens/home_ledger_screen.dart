@@ -9,6 +9,7 @@ import '../widgets/entry_editor_sheet.dart';
 import '../widgets/khata_logo.dart';
 import '../widgets/ledger_line_tile.dart';
 import '../widgets/sticky_summary_card.dart';
+import '../widgets/treasure_banner_card.dart';
 
 /// Main Day-Wise Ruled Pocket Ledger screen.
 class HomeLedgerScreen extends StatefulWidget {
@@ -119,25 +120,6 @@ class _HomeLedgerScreenState extends State<HomeLedgerScreen> {
 
     return Scaffold(
       backgroundColor: palette.paper,
-      floatingActionButton: FloatingActionButton.extended(
-        key: const Key('add_entry_fab'),
-        onPressed: () => EntryEditorSheet.show(
-          context,
-          initialDate: controller.selectedDate,
-        ),
-        backgroundColor: palette.khataRed,
-        foregroundColor: const Color(0xFFFAF6EE),
-        elevation: 4,
-        icon: const Icon(Icons.edit_rounded),
-        label: Text(
-          'Add Entry',
-          style: LedgerTheme.handwritten(
-            color: const Color(0xFFFAF6EE),
-            fontSize: 19,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -246,13 +228,18 @@ class _HomeLedgerScreenState extends State<HomeLedgerScreen> {
               ),
             ),
 
+            // Cumulative Treasure Banner from Previous Days
+            const TreasureBannerCard(),
+
             // Sticky Note Day Summary
             StickySummaryCard(
               totals: controller.dayTotals,
               dailyBudgetLimit: controller.dailyBudgetLimit,
+              todayMoneyRemaining: controller.todayMoneyRemaining,
+              spentFromTreasure: controller.spentFromTreasure,
             ),
 
-            // Ruled Paper Transaction List
+            // Ruled Paper Transaction List (tap blank space anywhere to add entry)
             Expanded(
               child: ClipRect(
                 child: CustomPaint(
@@ -262,49 +249,68 @@ class _HomeLedgerScreenState extends State<HomeLedgerScreen> {
                     marginX: 48.0,
                     scrollOffset: _scrollOffset,
                   ),
-                  child: entries.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 40),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.menu_book_rounded,
-                                  size: 42,
-                                  color: palette.mutedInk.withValues(alpha: 0.45),
+                  child: CustomScrollView(
+                    controller: _scrollController,
+                    slivers: [
+                      if (entries.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: GestureDetector(
+                            key: const Key('blank_ledger_tap_area'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => EntryEditorSheet.show(
+                              context,
+                              initialDate: date,
+                            ),
+                            child: Center(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 40,
                                 ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  'Blank page for ${DateFormat('dd MMM yyyy').format(date)}',
-                                  textAlign: TextAlign.center,
-                                  style: LedgerTheme.handwritten(
-                                    color: palette.mutedInk,
-                                    fontSize: 22,
-                                  ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.menu_book_rounded,
+                                      size: 42,
+                                      color: palette.mutedInk
+                                          .withValues(alpha: 0.45),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      'Blank page for ${DateFormat('dd MMM yyyy').format(date)}',
+                                      textAlign: TextAlign.center,
+                                      style: LedgerTheme.handwritten(
+                                        color: palette.mutedInk,
+                                        fontSize: 22,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Tap anywhere on this page to write an entry.',
+                                      textAlign: TextAlign.center,
+                                      style: LedgerTheme.inkBody(
+                                        color: palette.mutedInk
+                                            .withValues(alpha: 0.8),
+                                        fontSize: 13.5,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Tap "+ Add Entry" to ink your first expense or income.',
-                                  textAlign: TextAlign.center,
-                                  style: LedgerTheme.inkBody(
-                                    color: palette.mutedInk.withValues(alpha: 0.8),
-                                    fontSize: 13.5,
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
                         )
-                      : ListView.builder(
-                          controller: _scrollController,
-                          padding: const EdgeInsets.only(bottom: 88),
+                      else ...[
+                        SliverList.builder(
                           itemCount: entries.length,
                           itemBuilder: (context, index) {
                             final entry = entries[index];
                             return LedgerLineTile(
                               entry: entry,
                               lineHeight: _lineHeight,
+                              fundingAllocation:
+                                  controller.allocationForEntry(entry),
                               onTap: () => EntryEditorSheet.show(
                                 context,
                                 existingEntry: entry,
@@ -314,6 +320,41 @@ class _HomeLedgerScreenState extends State<HomeLedgerScreen> {
                             );
                           },
                         ),
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: GestureDetector(
+                            key: const Key('blank_ledger_tap_area'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => EntryEditorSheet.show(
+                              context,
+                              initialDate: date,
+                            ),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 112),
+                              child: Padding(
+                                padding: const EdgeInsets.only(
+                                  left: 60,
+                                  top: 14,
+                                  bottom: 24,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.topLeft,
+                                  child: Text(
+                                    'Tap blank page to add entry...',
+                                    style: LedgerTheme.handwritten(
+                                      color: palette.mutedInk
+                                          .withValues(alpha: 0.55),
+                                      fontSize: 17,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),

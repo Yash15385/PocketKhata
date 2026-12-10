@@ -11,10 +11,14 @@ class StickySummaryCard extends StatelessWidget {
     super.key,
     required this.totals,
     this.dailyBudgetLimit,
+    this.todayMoneyRemaining,
+    this.spentFromTreasure = 0,
   });
 
   final LedgerTotals totals;
   final double? dailyBudgetLimit;
+  final double? todayMoneyRemaining;
+  final double spentFromTreasure;
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +74,13 @@ class StickySummaryCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (totals.totalIncome > 0 || spentFromTreasure > 0) ...[
+                const SizedBox(height: 8),
+                _PocketStatusStrip(
+                  todayRemaining: todayMoneyRemaining ?? 0,
+                  spentFromTreasure: spentFromTreasure,
+                ),
+              ],
               if (dailyBudgetLimit != null && dailyBudgetLimit! > 0) ...[
                 const SizedBox(height: 10),
                 _DailyBudgetLine(
@@ -123,6 +134,54 @@ class _SummaryStat extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _PocketStatusStrip extends StatelessWidget {
+  const _PocketStatusStrip({
+    required this.todayRemaining,
+    required this.spentFromTreasure,
+  });
+
+  final double todayRemaining;
+  final double spentFromTreasure;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = LedgerTheme.paletteOf(context);
+    final hasTodayLeft = todayRemaining > 0.001;
+    final usedTreasure = spentFromTreasure > 0.001;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: palette.paper.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: palette.ruledLine),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            hasTodayLeft
+                ? "Today's money left: ${formatRupees(todayRemaining)}"
+                : "Today's money: ₹0",
+            style: LedgerTheme.typewriter(
+              color: hasTodayLeft ? palette.incomeInk : palette.mutedInk,
+              fontSize: 11,
+            ),
+          ),
+          if (usedTreasure)
+            Text(
+              'Treasure used: ${formatRupees(spentFromTreasure)}',
+              style: LedgerTheme.typewriter(
+                color: palette.brassGold,
+                fontSize: 11,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

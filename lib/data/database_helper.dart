@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/app_settings.dart';
 import '../models/transaction_entry.dart';
+import '../models/treasure_models.dart';
 
 /// Offline SQLite persistence layer for Pocket Khata.
 class DatabaseHelper {
@@ -156,15 +157,97 @@ class DatabaseHelper {
     );
   }
 
+  /// Computes total expense and total income for an inclusive `[startDateStr, endDateStr]` range.
+  Future<LedgerTotals> getTotalsInDateRange(
+    String startDateStr,
+    String endDateStr,
+  ) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT
+        COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS total_expense,
+        COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS total_income
+      FROM $tableTransactions
+      WHERE date_str >= ? AND date_str <= ?
+    ''', [startDateStr, endDateStr]);
+
+    if (rows.isEmpty) return LedgerTotals.zero;
+    final row = rows.first;
+    return LedgerTotals(
+      totalExpense: (row['total_expense'] as num?)?.toDouble() ?? 0.0,
+      totalIncome: (row['total_income'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+
+  /// Returns entry count and payment-tag expense totals across `[startDateStr, endDateStr]`.
+  Future<ReportStats> getReportStatsInDateRange(
+    String startDateStr,
+    String endDateStr,
+  ) async {
+    final db = await database;
+    final countRows = await db.rawQuery('''
+      SELECT COUNT(*) AS cnt
+      FROM $tableTransactions
+      WHERE date_str >= ? AND date_str <= ?
+    ''', [startDateStr, endDateStr]);
+    final entryCount = (countRows.first['cnt'] as num?)?.toInt() ?? 0;
+
+    final tagRows = await db.rawQuery('''
+      SELECT payment_tag, COALESCE(SUM(amount), 0) AS total
+      FROM $tableTransactions
+      WHERE date_str >= ? AND date_str <= ? AND type = 'expense'
+      GROUP BY payment_tag
+    ''', [startDateStr, endDateStr]);
+
+    final byTag = <PaymentTag, double>{};
+    for (final row in tagRows) {
+      final tag = PaymentTag.fromDb((row['payment_tag'] as String?) ?? 'Cash');
+      byTag[tag] = (row['total'] as num?)?.toDouble() ?? 0.0;
+    }
+    return ReportStats(entryCount: entryCount, expenseByTag: byTag);
+  }
+
+  /// Total number of saved transactions in the local SQLite database.
+  Future<int> getTotalEntryCount() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM $tableTransactions',
+    );
+    return (rows.first['cnt'] as num?)?.toInt() ?? 0;
+  }
+
   /// Returns daily buckets for the last [days] ending at [anchorDate] (inclusive).
   Future<List<ChartBucket>> getRecentDailySeries(
     DateTime anchorDate, {
     int days = 7,
-  }) async {
+  }) {
     final start = DateTime(anchorDate.year, anchorDate.month, anchorDate.day)
         .subtract(Duration(days: days - 1));
+    return _getDailyBucketsInRange(
+      start,
+      days: days,
+      labelFormat: DateFormat('d MMM'),
+    );
+  }
+
+  /// Returns 7 daily buckets (Mon..Sun) starting at [weekStart].
+  Future<List<ChartBucket>> getWeeklyDailySeries(DateTime weekStart) {
+    final start = DateTime(weekStart.year, weekStart.month, weekStart.day);
+    return _getDailyBucketsInRange(
+      start,
+      days: 7,
+      labelFormat: DateFormat('EEE'),
+    );
+  }
+
+  Future<List<ChartBucket>> _getDailyBucketsInRange(
+    DateTime start, {
+    required int days,
+    required DateFormat labelFormat,
+  }) async {
+    final end = start.add(Duration(days: days - 1));
     final startKey = formatDateKey(start);
-    final endKey = formatDateKey(anchorDate);
+    final endKey = formatDateKey(end);
 
     final db = await database;
     final rows = await db.rawQuery('''
@@ -185,14 +268,13 @@ class DatabaseHelper {
       );
     }
 
-    final shortDayFmt = DateFormat('d MMM');
     final tooltipFmt = DateFormat('EEE, d MMM yyyy');
     return List.generate(days, (i) {
       final day = start.add(Duration(days: i));
       final key = formatDateKey(day);
       final totals = byDate[key] ?? LedgerTotals.zero;
       return ChartBucket(
-        label: shortDayFmt.format(day),
+        label: labelFormat.format(day),
         tooltipLabel: tooltipFmt.format(day),
         expense: totals.totalExpense,
         income: totals.totalIncome,
@@ -327,6 +409,49 @@ class DatabaseHelper {
       orderBy: 'date_str ASC, created_at ASC, id ASC',
     );
     return rows.map(TransactionEntry.fromMap).toList();
+  }
+
+  /// Returns cumulative leftover (income - expense) across all days strictly before [dateStr].
+  Future<double> getTreasureBalanceBefore(String dateStr) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT COALESCE(
+        SUM(CASE WHEN type = 'income' THEN amount ELSE -amount END),
+        0
+      ) AS treasure_total
+      FROM $tableTransactions
+      WHERE date_str < ?
+    ''', [dateStr]);
+    if (rows.isEmpty) return 0.0;
+    return (rows.first['treasure_total'] as num?)?.toDouble() ?? 0.0;
+  }
+
+  /// Returns day-by-day income/expense/net leftover records strictly before [dateStr], newest first.
+  Future<List<DailyTreasureRecord>> getDailyTreasureHistoryBefore(
+    String dateStr,
+  ) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT
+        date_str,
+        COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS total_income,
+        COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS total_expense
+      FROM $tableTransactions
+      WHERE date_str < ?
+      GROUP BY date_str
+      ORDER BY date_str DESC
+      LIMIT 180
+    ''', [dateStr]);
+
+    return rows
+        .map(
+          (row) => DailyTreasureRecord(
+            dateStr: row['date_str'] as String,
+            income: (row['total_income'] as num?)?.toDouble() ?? 0.0,
+            expense: (row['total_expense'] as num?)?.toDouble() ?? 0.0,
+          ),
+        )
+        .toList();
   }
 
   Future<void> close() async {

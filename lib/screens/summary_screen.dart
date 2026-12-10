@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/app_settings.dart';
 import '../models/transaction_entry.dart';
@@ -10,15 +10,17 @@ import '../state/ledger_controller.dart';
 import '../theme/ledger_painters.dart';
 import '../theme/ledger_theme.dart';
 
-/// Graph-paper Summary screen with Daily / Monthly / Yearly totals and Expense vs Income bar chart.
+/// Graph-paper Reports screen supporting Daily, Weekly, Monthly, and Yearly totals and bar charts.
 class SummaryScreen extends StatelessWidget {
   const SummaryScreen({super.key});
 
   String _windowTitle(LedgerController controller) {
     switch (controller.summaryPeriod) {
       case SummaryPeriod.daily:
-        final end = controller.selectedDate;
-        final start = end.subtract(const Duration(days: 6));
+        return DateFormat('EEE, dd MMM yyyy').format(controller.selectedDate);
+      case SummaryPeriod.weekly:
+        final start = controller.reportWeekStart;
+        final end = start.add(const Duration(days: 6));
         return '${DateFormat('d MMM').format(start)} – ${DateFormat('d MMM yyyy').format(end)}';
       case SummaryPeriod.monthly:
         return DateFormat('MMMM yyyy').format(
@@ -35,6 +37,7 @@ class SummaryScreen extends StatelessWidget {
     final palette = LedgerTheme.paletteOf(context);
     final buckets = controller.chartBuckets;
     final totals = controller.summaryTotals;
+    final stats = controller.reportStats;
 
     double maxVal = 100;
     for (final b in buckets) {
@@ -50,54 +53,91 @@ class SummaryScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Title + Local Storage Badge
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Summary Sheet',
+                      'Reports Sheet',
                       style: LedgerTheme.handwritten(
                         color: palette.khataRed,
                         fontSize: 28,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    // Daily / Monthly / Yearly toggle
-                    SegmentedButton<SummaryPeriod>(
-                      showSelectedIcon: false,
-                      style: ButtonStyle(
-                        visualDensity: VisualDensity.compact,
-                        textStyle: WidgetStatePropertyAll(
-                          LedgerTheme.typewriter(
-                            color: palette.ink,
-                            fontSize: 11.5,
-                          ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.stampBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: palette.incomeInk.withValues(alpha: 0.45),
                         ),
                       ),
-                      segments: SummaryPeriod.values
-                          .map(
-                            (p) => ButtonSegment(
-                              value: p,
-                              label: Text(p.label),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.save_outlined,
+                            size: 13,
+                            color: palette.incomeInk,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${controller.totalSavedEntries} saved',
+                            style: LedgerTheme.typewriter(
+                              color: palette.incomeInk,
+                              fontSize: 10.5,
                             ),
-                          )
-                          .toList(),
-                      selected: {controller.summaryPeriod},
-                      onSelectionChanged: (sel) =>
-                          controller.setSummaryPeriod(sel.first),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
 
-              // Window Stepper
+              // Daily / Weekly / Monthly / Yearly segmented toggle
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SegmentedButton<SummaryPeriod>(
+                  showSelectedIcon: false,
+                  style: ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    textStyle: WidgetStatePropertyAll(
+                      LedgerTheme.typewriter(
+                        color: palette.ink,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ),
+                  segments: SummaryPeriod.values
+                      .map(
+                        (p) => ButtonSegment(
+                          value: p,
+                          label: Text(p.label),
+                        ),
+                      )
+                      .toList(),
+                  selected: {controller.summaryPeriod},
+                  onSelectionChanged: (sel) =>
+                      controller.setSummaryPeriod(sel.first),
+                ),
+              ),
+
+              // Window Stepper
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     IconButton(
+                      key: const Key('report_prev_btn'),
                       onPressed: () => controller.stepSummaryWindow(-1),
                       icon: Icon(Icons.chevron_left_rounded, color: palette.ink),
                     ),
@@ -115,13 +155,15 @@ class SummaryScreen extends StatelessWidget {
                       ),
                       child: Text(
                         _windowTitle(controller),
+                        key: const Key('report_window_title'),
                         style: LedgerTheme.typewriter(
                           color: palette.ink,
-                          fontSize: 13,
+                          fontSize: 12.5,
                         ),
                       ),
                     ),
                     IconButton(
+                      key: const Key('report_next_btn'),
                       onPressed: () => controller.stepSummaryWindow(1),
                       icon: Icon(Icons.chevron_right_rounded, color: palette.ink),
                     ),
@@ -129,46 +171,74 @@ class SummaryScreen extends StatelessWidget {
                 ),
               ),
 
-              // Period Totals Stamped Ledger Box
+              // Period Totals & Payment Tag Breakdown Stamped Ledger Box
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
                 child: CustomPaint(
                   painter: DashedFramePainter(
                     color: palette.brassGold.withValues(alpha: 0.65),
                   ),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                     decoration: BoxDecoration(
-                      color: palette.paperAlt.withValues(alpha: 0.90),
+                      color: palette.paperAlt.withValues(alpha: 0.92),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Row(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Expanded(
-                          child: _PeriodStat(
-                            label: 'EXPENSE',
-                            amount: totals.totalExpense,
-                            color: palette.expenseInk,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _PeriodStat(
+                                label: 'EXPENSE',
+                                amount: totals.totalExpense,
+                                color: palette.expenseInk,
+                              ),
+                            ),
+                            Expanded(
+                              child: _PeriodStat(
+                                label: 'INCOME',
+                                amount: totals.totalIncome,
+                                color: palette.incomeInk,
+                              ),
+                            ),
+                            Expanded(
+                              child: _PeriodStat(
+                                label: 'NET',
+                                amount: totals.netBalance,
+                                color: totals.netBalance >= 0
+                                    ? palette.incomeInk
+                                    : palette.expenseInk,
+                              ),
+                            ),
+                          ],
                         ),
-                        Expanded(
-                          child: _PeriodStat(
-                            label: 'INCOME',
-                            amount: totals.totalIncome,
-                            color: palette.incomeInk,
-                          ),
-                        ),
-                        Expanded(
-                          child: _PeriodStat(
-                            label: 'NET',
-                            amount: totals.netBalance,
-                            color: totals.netBalance >= 0
-                                ? palette.incomeInk
-                                : palette.expenseInk,
-                          ),
+                        const SizedBox(height: 8),
+                        Divider(color: palette.ruledLine, height: 1),
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${stats.entryCount} ${stats.entryCount == 1 ? 'entry' : 'entries'}',
+                              style: LedgerTheme.typewriter(
+                                color: palette.mutedInk,
+                                fontSize: 10.5,
+                              ),
+                            ),
+                            Flexible(
+                              child: Text(
+                                'UPI ${formatRupees(stats.expenseFor(PaymentTag.upi))} • Cash ${formatRupees(stats.expenseFor(PaymentTag.cash))} • Card ${formatRupees(stats.expenseFor(PaymentTag.card))}',
+                                overflow: TextOverflow.ellipsis,
+                                style: LedgerTheme.typewriter(
+                                  color: palette.ink,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -180,20 +250,34 @@ class SummaryScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _LegendDot(color: palette.expenseInk, label: 'Expense'),
-                    const SizedBox(width: 14),
-                    _LegendDot(color: palette.incomeInk, label: 'Income'),
+                    Text(
+                      controller.summaryPeriod == SummaryPeriod.daily
+                          ? '7-Day Trend'
+                          : '${controller.summaryPeriod.label} Breakdown',
+                      style: LedgerTheme.typewriter(
+                        color: palette.mutedInk,
+                        fontSize: 10.5,
+                      ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _LegendDot(color: palette.expenseInk, label: 'Expense'),
+                        const SizedBox(width: 14),
+                        _LegendDot(color: palette.incomeInk, label: 'Income'),
+                      ],
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
 
               // Bar Chart on Graph Paper
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 18, 18),
+                  padding: const EdgeInsets.fromLTRB(12, 4, 18, 14),
                   child: Container(
                     padding: const EdgeInsets.fromLTRB(10, 18, 12, 10),
                     decoration: BoxDecoration(
@@ -308,7 +392,9 @@ class SummaryScreen extends StatelessWidget {
                                 show: true,
                                 border: Border(
                                   left: BorderSide(color: palette.marginLine),
-                                  bottom: BorderSide(color: palette.ink.withValues(alpha: 0.45)),
+                                  bottom: BorderSide(
+                                    color: palette.ink.withValues(alpha: 0.45),
+                                  ),
                                 ),
                               ),
                               barGroups: List.generate(buckets.length, (i) {

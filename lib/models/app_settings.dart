@@ -1,3 +1,5 @@
+import 'transaction_entry.dart';
+
 /// Lock credential mode.
 enum AuthMode {
   pin4,
@@ -10,9 +12,10 @@ enum AuthMode {
   }
 }
 
-/// Time aggregation window for the Summary tab.
+/// Time aggregation window for the Reports tab.
 enum SummaryPeriod {
   daily,
+  weekly,
   monthly,
   yearly;
 
@@ -20,12 +23,32 @@ enum SummaryPeriod {
     switch (this) {
       case SummaryPeriod.daily:
         return 'Daily';
+      case SummaryPeriod.weekly:
+        return 'Weekly';
       case SummaryPeriod.monthly:
         return 'Monthly';
       case SummaryPeriod.yearly:
         return 'Yearly';
     }
   }
+}
+
+/// Aggregated breakdown of entries and payment tags for a report window.
+class ReportStats {
+  const ReportStats({
+    required this.entryCount,
+    required this.expenseByTag,
+  });
+
+  static const ReportStats empty = ReportStats(
+    entryCount: 0,
+    expenseByTag: {},
+  );
+
+  final int entryCount;
+  final Map<PaymentTag, double> expenseByTag;
+
+  double expenseFor(PaymentTag tag) => expenseByTag[tag] ?? 0.0;
 }
 
 /// Aggregated Expense, Income, and Net Balance for a single scope.

@@ -133,6 +133,10 @@ class SecurityService {
   static const String _keyOnboardingDone = 'khata_onboarding_done';
   static const String _keyNightLedger = 'khata_night_ledger';
   static const String _keyDailyBudget = 'khata_daily_budget';
+  static const String _keyTreasureHash = 'khata_treasure_hash';
+  static const String _keyTreasureSalt = 'khata_treasure_salt';
+  static const String _keyTreasureEnabled = 'khata_treasure_enabled';
+  static const String _keyTreasureMode = 'khata_treasure_mode';
 
   final SecretStore _secretStore;
   final BiometricAdapter _biometricAdapter;
@@ -195,19 +199,12 @@ class SecurityService {
 
   /// Configures a new PIN or password with a fresh 128-bit cryptographic salt.
   Future<void> setSecret(String secret, {required AuthMode mode}) async {
-    final trimmed = secret.trim();
-    if (mode == AuthMode.pin4 && !RegExp(r'^\d{4}$').hasMatch(trimmed)) {
-      throw ArgumentError('4-digit PIN must be exactly 4 digits.');
-    }
-    if (mode == AuthMode.password && trimmed.length < 4) {
-      throw ArgumentError('Password must be at least 4 characters.');
-    }
-
-    final salt = _generateSaltHex(16);
-    final digest = _hashSecret(trimmed, salt);
-    await _secretStore.write(_keySecretSalt, salt);
-    await _secretStore.write(_keySecretHash, digest);
-
+    await _saveCredential(
+      secret: secret,
+      mode: mode,
+      saltKey: _keySecretSalt,
+      hashKey: _keySecretHash,
+    );
     final p = await _prefs;
     await p.setBool(_keyAuthEnabled, true);
     await p.setString(_keyAuthMode, mode.storageValue);
@@ -215,9 +212,87 @@ class SecurityService {
   }
 
   /// Verifies the entered PIN or password using constant-time digest comparison.
-  Future<bool> verifySecret(String attempt) async {
-    final salt = await _secretStore.read(_keySecretSalt);
-    final expected = await _secretStore.read(_keySecretHash);
+  Future<bool> verifySecret(String attempt) {
+    return _verifyCredential(
+      attempt: attempt,
+      saltKey: _keySecretSalt,
+      hashKey: _keySecretHash,
+    );
+  }
+
+  Future<bool> isTreasureAuthEnabled() async {
+    final p = await _prefs;
+    return p.getBool(_keyTreasureEnabled) ?? false;
+  }
+
+  Future<AuthMode> getTreasureAuthMode() async {
+    final p = await _prefs;
+    final stored = p.getString(_keyTreasureMode);
+    if (stored == null) return AuthMode.password;
+    return AuthMode.fromStorage(stored);
+  }
+
+  /// Sets a separate Treasure Vault PIN/password, enforcing it differs from the main app lock.
+  Future<void> setTreasureSecret(String secret, {required AuthMode mode}) async {
+    final trimmed = secret.trim();
+    if (await isAuthEnabled() && await verifySecret(trimmed)) {
+      throw ArgumentError(
+        'Treasure password must be different from your app lock PIN/password.',
+      );
+    }
+    await _saveCredential(
+      secret: trimmed,
+      mode: mode,
+      saltKey: _keyTreasureSalt,
+      hashKey: _keyTreasureHash,
+    );
+    final p = await _prefs;
+    await p.setBool(_keyTreasureEnabled, true);
+    await p.setString(_keyTreasureMode, mode.storageValue);
+  }
+
+  /// Verifies the separate Treasure Vault password/PIN.
+  Future<bool> verifyTreasureSecret(String attempt) {
+    return _verifyCredential(
+      attempt: attempt,
+      saltKey: _keyTreasureSalt,
+      hashKey: _keyTreasureHash,
+    );
+  }
+
+  Future<void> disableTreasureAuth() async {
+    await _secretStore.delete(_keyTreasureHash);
+    await _secretStore.delete(_keyTreasureSalt);
+    final p = await _prefs;
+    await p.setBool(_keyTreasureEnabled, false);
+  }
+
+  Future<void> _saveCredential({
+    required String secret,
+    required AuthMode mode,
+    required String saltKey,
+    required String hashKey,
+  }) async {
+    final trimmed = secret.trim();
+    if (mode == AuthMode.pin4 && !RegExp(r'^\d{4}$').hasMatch(trimmed)) {
+      throw ArgumentError('4-digit PIN must be exactly 4 digits.');
+    }
+    if (mode == AuthMode.password && trimmed.length < 4) {
+      throw ArgumentError('Password must be at least 4 characters.');
+    }
+    final salt = _generateSaltHex(16);
+    final digest = _hashSecret(trimmed, salt);
+    await _secretStore.write(saltKey, salt);
+    await _secretStore.write(hashKey, digest);
+  }
+
+  Future<bool> _verifyCredential({
+    required String attempt,
+    required String saltKey,
+    required String hashKey,
+  }) async {
+    final salt = await _secretStore.read(saltKey);
+    final expected = await _secretStore.read(hashKey);
     if (salt == null || expected == null) return false;
     final actual = _hashSecret(attempt.trim(), salt);
     return _constantTimeEquals(actual, expected);

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/transaction_entry.dart';
+import '../models/treasure_models.dart';
 import '../theme/ledger_theme.dart';
 
 /// Single transaction row aligned cleanly on a ruled notebook line.
@@ -12,6 +13,7 @@ class LedgerLineTile extends StatelessWidget {
     required this.onDismissed,
     this.lineHeight = 56.0,
     this.showDateSubtitle = false,
+    this.fundingAllocation,
   });
 
   final TransactionEntry entry;
@@ -19,6 +21,7 @@ class LedgerLineTile extends StatelessWidget {
   final VoidCallback onDismissed;
   final double lineHeight;
   final bool showDateSubtitle;
+  final ExpenseAllocation? fundingAllocation;
 
   @override
   Widget build(BuildContext context) {
@@ -98,6 +101,10 @@ class LedgerLineTile extends StatelessWidget {
                           ),
                           const SizedBox(width: 8),
                           _InkStampBadge(tag: entry.paymentTag),
+                          if (fundingAllocation != null) ...[
+                            const SizedBox(width: 5),
+                            _FundingSourceTag(allocation: fundingAllocation!),
+                          ],
                         ],
                       ),
                       if (showDateSubtitle)
@@ -169,6 +176,46 @@ class _InkStampBadge extends StatelessWidget {
             fontWeight: FontWeight.w700,
             letterSpacing: 0.6,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FundingSourceTag extends StatelessWidget {
+  const _FundingSourceTag({required this.allocation});
+
+  final ExpenseAllocation allocation;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = LedgerTheme.paletteOf(context);
+    final Color tagColor;
+    switch (allocation.source) {
+      case ExpenseFundingSource.today:
+        tagColor = palette.incomeInk;
+      case ExpenseFundingSource.treasure:
+        tagColor = palette.brassGold;
+      case ExpenseFundingSource.mixed:
+        tagColor = palette.khataRed;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: tagColor.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(
+          color: tagColor.withValues(alpha: 0.55),
+          width: 0.85,
+        ),
+      ),
+      child: Text(
+        allocation.tagLabel,
+        style: LedgerTheme.inkBody(
+          color: tagColor,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );

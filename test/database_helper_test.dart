@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:pocket_khata/data/database_helper.dart';
 import 'package:pocket_khata/models/transaction_entry.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -125,5 +128,107 @@ void main() {
     expect(yrSeries.length, 12);
     expect(yrSeries[3].expense, 450); // April
     expect(yrSeries[11].income, 1200); // December
+  });
+
+  test('computes cumulative Treasure leftover from previous days', () async {
+    // Day before yesterday: got 100, spent 70 -> 30 left
+    await db.insertEntry(
+      makeEntry(amount: 100, type: EntryType.income, dateStr: '2026-12-04'),
+    );
+    await db.insertEntry(
+      makeEntry(amount: 70, type: EntryType.expense, dateStr: '2026-12-04'),
+    );
+    // Yesterday: got 150, spent 90 -> 60 left
+    await db.insertEntry(
+      makeEntry(amount: 150, type: EntryType.income, dateStr: '2026-12-05'),
+    );
+    await db.insertEntry(
+      makeEntry(amount: 90, type: EntryType.expense, dateStr: '2026-12-05'),
+    );
+    // Today (should not count into Treasure before today)
+    await db.insertEntry(
+      makeEntry(amount: 50, type: EntryType.income, dateStr: '2026-12-06'),
+    );
+
+    final treasure = await db.getTreasureBalanceBefore('2026-12-06');
+    expect(treasure, 90.0);
+
+    final history = await db.getDailyTreasureHistoryBefore('2026-12-06');
+    expect(history.length, 2);
+    expect(history[0].dateStr, '2026-12-05');
+    expect(history[0].netContribution, 60.0);
+    expect(history[1].dateStr, '2026-12-04');
+    expect(history[1].netContribution, 30.0);
+  });
+
+  test('computes weekly series, range stats, and persists data across reopen',
+      () async {
+    await db.insertEntry(
+      makeEntry(
+        amount: 200,
+        type: EntryType.expense,
+        tag: PaymentTag.upi,
+        dateStr: '2026-12-07',
+      ),
+    );
+    await db.insertEntry(
+      makeEntry(
+        amount: 500,
+        type: EntryType.income,
+        tag: PaymentTag.cash,
+        dateStr: '2026-12-09',
+      ),
+    );
+    await db.insertEntry(
+      makeEntry(
+        amount: 100,
+        type: EntryType.expense,
+        tag: PaymentTag.card,
+        dateStr: '2026-12-13',
+      ),
+    );
+
+    final weekSeries = await db.getWeeklyDailySeries(DateTime(2026, 12, 7));
+    expect(weekSeries.length, 7);
+    expect(weekSeries[0].label, 'Mon');
+    expect(weekSeries[0].expense, 200);
+    expect(weekSeries[2].income, 500);
+    expect(weekSeries[6].label, 'Sun');
+    expect(weekSeries[6].expense, 100);
+
+    final stats =
+        await db.getReportStatsInDateRange('2026-12-07', '2026-12-13');
+    expect(stats.entryCount, 3);
+    expect(stats.expenseFor(PaymentTag.upi), 200);
+    expect(stats.expenseFor(PaymentTag.card), 100);
+    expect(await db.getTotalEntryCount(), 3);
+
+    // Verify file-backed SQLite persistence across closing & reopening
+    final tempDir = await Directory.systemTemp.createTemp('pocket_khata_db_');
+    try {
+      final dbFile = p.join(tempDir.path, 'persist_test.db');
+      final diskDb1 = DatabaseHelper(
+        databaseFactoryOverride: databaseFactoryFfi,
+        databasePathOverride: dbFile,
+      );
+      await diskDb1.insertEntry(
+        makeEntry(amount: 75, note: 'Saved Milk', dateStr: '2026-12-10'),
+      );
+      await diskDb1.close();
+
+      final diskDb2 = DatabaseHelper(
+        databaseFactoryOverride: databaseFactoryFfi,
+        databasePathOverride: dbFile,
+      );
+      final restored = await diskDb2.getEntriesByDate('2026-12-10');
+      expect(restored.length, 1);
+      expect(restored.first.note, 'Saved Milk');
+      expect(restored.first.amount, 75);
+      await diskDb2.close();
+    } finally {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    }
   });
 }

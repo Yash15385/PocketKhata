@@ -7,6 +7,7 @@ import '../state/ledger_controller.dart';
 import '../theme/ledger_painters.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/khata_logo.dart';
+import '../widgets/treasure_banner_card.dart';
 
 /// Settings page for Night Ledger theme, Daily Budget limit, PIN/Password/Biometric lock, and offline CSV backup.
 class SettingsScreen extends StatelessWidget {
@@ -355,6 +356,34 @@ class SettingsScreen extends StatelessWidget {
                           : null,
                     ),
                   ],
+                  const Divider(height: 1),
+                  ListTile(
+                    key: const Key('treasure_password_tile'),
+                    leading: Icon(Icons.savings_outlined, color: palette.brassGold),
+                    title: Text(
+                      controller.treasureAuthEnabled
+                          ? 'Change Treasure Password'
+                          : 'Set Treasure Password',
+                      style: LedgerTheme.inkBody(
+                        color: palette.ink,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      controller.treasureAuthEnabled
+                          ? 'Protected with a separate Treasure credential'
+                          : 'Set a separate password to inspect Treasure history',
+                      style: LedgerTheme.inkBody(
+                        color: palette.mutedInk,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                    onTap: () => TreasureBannerCard.openPasswordSetup(
+                      context,
+                      controller,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -375,7 +404,7 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     ),
                     subtitle: Text(
-                      'Creates a clean .csv spreadsheet directly on device',
+                      'All ${controller.totalSavedEntries} entries saved offline on device • Tap to export .csv',
                       style: LedgerTheme.inkBody(
                         color: palette.mutedInk,
                         fontSize: 12.5,

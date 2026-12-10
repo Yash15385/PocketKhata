@@ -7,6 +7,7 @@ import '../data/database_helper.dart';
 import '../data/security_service.dart';
 import '../models/app_settings.dart';
 import '../models/transaction_entry.dart';
+import '../models/treasure_models.dart';
 
 /// Central offline state controller for Pocket Khata.
 class LedgerController extends ChangeNotifier {
@@ -17,6 +18,7 @@ class LedgerController extends ChangeNotifier {
   })  : _db = db ?? DatabaseHelper.instance,
         _security = security ?? SecurityService(),
         _selectedDate = _stripTime(initialDate ?? DateTime.now()),
+        _reportWeekStart = _startOfWeek(_stripTime(initialDate ?? DateTime.now())),
         _summaryYear = (initialDate ?? DateTime.now()).year,
         _summaryMonth = (initialDate ?? DateTime.now()).month;
 
@@ -33,17 +35,30 @@ class LedgerController extends ChangeNotifier {
   bool _isNightLedger = false;
   double? _dailyBudgetLimit;
   bool _suppressAutoLock = false;
+  bool _treasureAuthEnabled = false;
+  AuthMode _treasureAuthMode = AuthMode.password;
 
   DateTime _selectedDate;
   List<TransactionEntry> _dayEntries = const [];
   LedgerTotals _dayTotals = LedgerTotals.zero;
   List<String> _frequentNotes = const [];
+  double _treasureBeforeSelectedDate = 0;
+  List<DailyTreasureRecord> _treasureHistory = const [];
+  DayAllocationSummary _dayAllocation = const DayAllocationSummary(
+    allocationsByEntryId: {},
+    todayRemaining: 0,
+    spentFromToday: 0,
+    spentFromTreasure: 0,
+  );
 
-  SummaryPeriod _summaryPeriod = SummaryPeriod.monthly;
+  SummaryPeriod _summaryPeriod = SummaryPeriod.daily;
+  DateTime _reportWeekStart;
   int _summaryYear;
   int _summaryMonth;
   List<ChartBucket> _chartBuckets = const [];
   LedgerTotals _summaryTotals = LedgerTotals.zero;
+  ReportStats _reportStats = ReportStats.empty;
+  int _totalSavedEntries = 0;
 
   String _searchQuery = '';
   List<TransactionEntry> _searchResults = const [];
@@ -57,18 +72,36 @@ class LedgerController extends ChangeNotifier {
   bool get biometricAvailable => _biometricAvailable;
   bool get isNightLedger => _isNightLedger;
   double? get dailyBudgetLimit => _dailyBudgetLimit;
+  bool get treasureAuthEnabled => _treasureAuthEnabled;
+  AuthMode get treasureAuthMode => _treasureAuthMode;
 
   DateTime get selectedDate => _selectedDate;
   String get selectedDateKey => formatDateKey(_selectedDate);
   List<TransactionEntry> get dayEntries => _dayEntries;
   LedgerTotals get dayTotals => _dayTotals;
   List<String> get frequentNotes => _frequentNotes;
+  double get treasureBalanceBeforeToday => _treasureBeforeSelectedDate;
+  double get projectedTreasureAfterToday =>
+      _treasureBeforeSelectedDate + _dayTotals.netBalance;
+  List<DailyTreasureRecord> get treasureHistory => _treasureHistory;
+  double get todayMoneyRemaining => _dayAllocation.todayRemaining;
+  double get spentFromToday => _dayAllocation.spentFromToday;
+  double get spentFromTreasure => _dayAllocation.spentFromTreasure;
+
+  ExpenseAllocation? allocationForEntry(TransactionEntry entry) {
+    if (entry.type != EntryType.expense) return null;
+    final key = entry.id ?? entry.createdAt;
+    return _dayAllocation.allocationsByEntryId[key];
+  }
 
   SummaryPeriod get summaryPeriod => _summaryPeriod;
+  DateTime get reportWeekStart => _reportWeekStart;
   int get summaryYear => _summaryYear;
   int get summaryMonth => _summaryMonth;
   List<ChartBucket> get chartBuckets => _chartBuckets;
   LedgerTotals get summaryTotals => _summaryTotals;
+  ReportStats get reportStats => _reportStats;
+  int get totalSavedEntries => _totalSavedEntries;
 
   String get searchQuery => _searchQuery;
   List<TransactionEntry> get searchResults => _searchResults;
@@ -76,6 +109,9 @@ class LedgerController extends ChangeNotifier {
   SecurityService get securityService => _security;
 
   static DateTime _stripTime(DateTime d) => DateTime(d.year, d.month, d.day);
+
+  static DateTime _startOfWeek(DateTime d) =>
+      d.subtract(Duration(days: d.weekday - 1));
 
   /// Loads preferences, lock state, and initial day's ledger data.
   Future<void> initialize() async {
@@ -86,6 +122,8 @@ class LedgerController extends ChangeNotifier {
     _biometricAvailable = await _security.isBiometricAvailable();
     _isNightLedger = await _security.isNightLedger();
     _dailyBudgetLimit = await _security.getDailyBudgetLimit();
+    _treasureAuthEnabled = await _security.isTreasureAuthEnabled();
+    _treasureAuthMode = await _security.getTreasureAuthMode();
 
     _isFirstLaunch = !onboardingDone;
     _isLocked = _isFirstLaunch || _authEnabled;
@@ -201,9 +239,32 @@ class LedgerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setTreasureSecret(
+    String secret, {
+    required AuthMode mode,
+  }) async {
+    await _security.setTreasureSecret(secret, mode: mode);
+    _treasureAuthEnabled = true;
+    _treasureAuthMode = mode;
+    notifyListeners();
+  }
+
+  Future<bool> verifyTreasureSecret(String attempt) {
+    return _security.verifyTreasureSecret(attempt);
+  }
+
+  Future<void> disableTreasureLock() async {
+    await _security.disableTreasureAuth();
+    _treasureAuthEnabled = false;
+    notifyListeners();
+  }
+
   Future<void> selectDate(DateTime date) async {
     _selectedDate = _stripTime(date);
     await _refreshDayData();
+    if (_summaryPeriod == SummaryPeriod.daily) {
+      await _refreshSummaryData();
+    }
     notifyListeners();
   }
 
@@ -259,15 +320,18 @@ class LedgerController extends ChangeNotifier {
   }
 
   Future<void> stepSummaryWindow(int delta) async {
-    if (_summaryPeriod == SummaryPeriod.monthly) {
-      final shifted = DateTime(_summaryYear, _summaryMonth + delta, 1);
-      _summaryYear = shifted.year;
-      _summaryMonth = shifted.month;
-    } else if (_summaryPeriod == SummaryPeriod.yearly) {
-      _summaryYear += delta;
-    } else {
-      _selectedDate = _selectedDate.add(Duration(days: delta * 7));
-      await _refreshDayData();
+    switch (_summaryPeriod) {
+      case SummaryPeriod.daily:
+        _selectedDate = _selectedDate.add(Duration(days: delta));
+        await _refreshDayData();
+      case SummaryPeriod.weekly:
+        _reportWeekStart = _reportWeekStart.add(Duration(days: delta * 7));
+      case SummaryPeriod.monthly:
+        final shifted = DateTime(_summaryYear, _summaryMonth + delta, 1);
+        _summaryYear = shifted.year;
+        _summaryMonth = shifted.month;
+      case SummaryPeriod.yearly:
+        _summaryYear += delta;
     }
     await _refreshSummaryData();
     notifyListeners();
@@ -305,6 +369,9 @@ class LedgerController extends ChangeNotifier {
     final key = selectedDateKey;
     _dayEntries = await _db.getEntriesByDate(key);
     _dayTotals = await _db.getDailyTotals(key);
+    _dayAllocation = computeDayExpenseAllocations(_dayEntries);
+    _treasureBeforeSelectedDate = await _db.getTreasureBalanceBefore(key);
+    _treasureHistory = await _db.getDailyTreasureHistoryBefore(key);
   }
 
   Future<void> _refreshFrequentNotes() async {
@@ -312,26 +379,36 @@ class LedgerController extends ChangeNotifier {
   }
 
   Future<void> _refreshSummaryData() async {
+    _totalSavedEntries = await _db.getTotalEntryCount();
     switch (_summaryPeriod) {
       case SummaryPeriod.daily:
+        final key = selectedDateKey;
         _chartBuckets = await _db.getRecentDailySeries(_selectedDate, days: 7);
-        double exp = 0;
-        double inc = 0;
-        for (final b in _chartBuckets) {
-          exp += b.expense;
-          inc += b.income;
-        }
-        _summaryTotals = LedgerTotals(totalExpense: exp, totalIncome: inc);
+        _summaryTotals = await _db.getDailyTotals(key);
+        _reportStats = await _db.getReportStatsInDateRange(key, key);
+      case SummaryPeriod.weekly:
+        final weekEnd = _reportWeekStart.add(const Duration(days: 6));
+        final startKey = formatDateKey(_reportWeekStart);
+        final endKey = formatDateKey(weekEnd);
+        _chartBuckets = await _db.getWeeklyDailySeries(_reportWeekStart);
+        _summaryTotals = await _db.getTotalsInDateRange(startKey, endKey);
+        _reportStats = await _db.getReportStatsInDateRange(startKey, endKey);
       case SummaryPeriod.monthly:
         _chartBuckets =
             await _db.getMonthlyDailySeries(_summaryYear, _summaryMonth);
-        final prefix =
-            '${_summaryYear.toString().padLeft(4, '0')}-${_summaryMonth.toString().padLeft(2, '0')}';
-        _summaryTotals = await _db.getTotalsByDatePrefix(prefix);
+        final firstDay = DateTime(_summaryYear, _summaryMonth, 1);
+        final lastDay = DateTime(_summaryYear, _summaryMonth + 1, 0);
+        final startKey = formatDateKey(firstDay);
+        final endKey = formatDateKey(lastDay);
+        _summaryTotals = await _db.getTotalsInDateRange(startKey, endKey);
+        _reportStats = await _db.getReportStatsInDateRange(startKey, endKey);
       case SummaryPeriod.yearly:
         _chartBuckets = await _db.getYearlyMonthlySeries(_summaryYear);
-        _summaryTotals =
-            await _db.getTotalsByDatePrefix(_summaryYear.toString().padLeft(4, '0'));
+        final yr = _summaryYear.toString().padLeft(4, '0');
+        final startKey = '$yr-01-01';
+        final endKey = '$yr-12-31';
+        _summaryTotals = await _db.getTotalsInDateRange(startKey, endKey);
+        _reportStats = await _db.getReportStatsInDateRange(startKey, endKey);
     }
   }
 

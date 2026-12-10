@@ -162,7 +162,7 @@ class _NotebookShellState extends State<_NotebookShell> {
           NavigationDestination(
             icon: Icon(Icons.bar_chart_outlined, color: palette.mutedInk),
             selectedIcon: Icon(Icons.bar_chart_rounded, color: palette.khataRed),
-            label: 'Summary',
+            label: 'Reports',
           ),
           NavigationDestination(
             icon: Icon(Icons.search_outlined, color: palette.mutedInk),

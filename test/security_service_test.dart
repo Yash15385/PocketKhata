@@ -72,4 +72,24 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test('enforces separate Treasure password different from main app lock',
+      () async {
+    final service = SecurityService(secretStore: MemorySecretStore());
+    await service.setSecret('1234', mode: AuthMode.pin4);
+
+    // Reusing the main app lock PIN for Treasure must be rejected
+    await expectLater(
+      service.setTreasureSecret('1234', mode: AuthMode.pin4),
+      throwsArgumentError,
+    );
+
+    await service.setTreasureSecret('gold99', mode: AuthMode.password);
+    expect(await service.isTreasureAuthEnabled(), isTrue);
+    expect(await service.getTreasureAuthMode(), AuthMode.password);
+    expect(await service.verifyTreasureSecret('gold99'), isTrue);
+    expect(await service.verifyTreasureSecret('1234'), isFalse);
+    // Main app lock remains intact
+    expect(await service.verifySecret('1234'), isTrue);
+  });
 }
